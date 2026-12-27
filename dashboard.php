@@ -1,30 +1,23 @@
 <?php
-require __DIR__ . '/includes.php';
+
+declare(strict_types=1);
+
+require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/auth.php';
+require __DIR__ . '/includes/posts.php';
+
 require_auth();
 
-$posts = get_posts();
-$message = '';
+$flash = flash_get();
+$dbError = '';
+$posts = [];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $title = trim($_POST['title'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $content = trim($_POST['content'] ?? '');
-    $tags = format_tags(explode(',', $_POST['tags'] ?? ''));
-
-    if ($title && $description && $content) {
-        $posts[] = [
-            'id' => generate_id(),
-            'title' => $title,
-            'description' => $description,
-            'content' => $content,
-            'tags' => $tags,
-            'created_at' => date('F j, Y'),
-        ];
-        save_posts($posts);
-        $message = 'Post created successfully.';
-    } else {
-        $message = 'Please fill in all required fields.';
-    }
+try {
+    $pdo = get_db();
+    $posts = get_admin_posts($pdo);
+} catch (Throwable $e) {
+    $dbError = $e->getMessage();
 }
 ?>
 <!DOCTYPE html>
@@ -32,71 +25,95 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Author Dashboard</title>
-    <link rel="stylesheet" href="assets/style.css">
+    <title>Dashboard — <?php echo e(blog_title()); ?></title>
+    <?php echo theme_init_script(); ?>
+    <link rel="stylesheet" href="<?php echo e(app_url('assets/style.css')); ?>">
 </head>
 <body>
-    <header class="site-header">
-        <div>
-            <h1>Author Dashboard</h1>
-            <p class="subtitle">Create, edit, and delete blog posts.</p>
-        </div>
-        <nav>
-            <a href="index.php">Home</a>
-            <a href="logout.php">Logout</a>
-        </nav>
-    </header>
+    <div class="shell">
+        <header class="site-header">
+            <div class="brand-group">
+                <a class="brand" href="<?php echo e(app_url('dashboard.php')); ?>">Dashboard</a>
+                <p class="subtitle"><?php echo count($posts); ?> <?php echo count($posts) === 1 ? 'post' : 'posts'; ?></p>
+            </div>
+            <nav class="site-nav" aria-label="Admin">
+                <a href="<?php echo e(app_url('index.php')); ?>">View Blog</a>
+                <a class="btn btn-primary" href="<?php echo e(app_url('edit.php')); ?>">+ New Post</a>
+                <form method="post" action="<?php echo e(app_url('logout.php')); ?>" class="inline-form">
+                    <?php echo csrf_field(); ?>
+                    <button type="submit" class="btn btn-ghost">Logout</button>
+                </form>
+                <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme" aria-pressed="false">
+                    Theme
+                </button>
+            </nav>
+        </header>
 
-    <main class="container">
-        <section class="panel">
-            <h2>Create New Post</h2>
-            <?php if ($message) : ?>
-                <p class="notice"><?php echo htmlspecialchars($message); ?></p>
+        <main>
+            <?php if ($flash !== null) : ?>
+                <div class="alert alert-<?php echo e($flash['type']); ?>" role="status">
+                    <?php echo e($flash['message']); ?>
+                </div>
             <?php endif; ?>
-            <form method="post" class="form-grid">
-                <label>
-                    Blog Title
-                    <input type="text" name="title" required>
-                </label>
-                <label>
-                    Short Description
-                    <input type="text" name="description" required>
-                </label>
-                <label>
-                    Blog Text (approx. 100 words)
-                    <textarea name="content" rows="6" required></textarea>
-                </label>
-                <label>
-                    Tags (comma-separated)
-                    <input type="text" name="tags" placeholder="tech, php, updates">
-                </label>
-                <button type="submit" class="primary">Publish Post</button>
-            </form>
-        </section>
 
-        <section class="panel">
-            <h2>Manage Posts</h2>
-            <?php if (empty($posts)) : ?>
-                <p>No posts created yet.</p>
+            <?php if ($dbError !== '') : ?>
+                <div class="alert alert-error" role="alert">
+                    <?php echo e($dbError); ?>
+                </div>
+            <?php elseif ($posts === []) : ?>
+                <div class="empty-state">
+                    <p>No posts yet.</p>
+                    <p><a class="btn btn-primary" href="<?php echo e(app_url('edit.php')); ?>">Write your first post</a></p>
+                </div>
             <?php else : ?>
-                <div class="manage-list">
+                <div class="admin-list">
                     <?php foreach ($posts as $post) : ?>
-                        <div class="manage-item">
-                            <div>
-                                <h3><?php echo htmlspecialchars($post['title']); ?></h3>
-                                <p><?php echo htmlspecialchars($post['description']); ?></p>
+                        <?php
+                        $isPublished = $post['status'] === 'published';
+                        $displayDate = $isPublished
+                            ? format_date((string) ($post['published_at'] ?: $post['created_at']))
+                            : 'Updated ' . format_date((string) $post['updated_at']);
+                        ?>
+                        <div class="admin-row">
+                            <div class="admin-row-main">
+                                <div class="admin-row-title">
+                                    <a href="<?php echo e(app_url('edit.php?id=' . (int) $post['id'])); ?>">
+                                        <?php echo e((string) $post['title']); ?>
+                                    </a>
+                                    <span class="badge <?php echo $isPublished ? 'badge-published' : 'badge-draft'; ?>">
+                                        <?php echo $isPublished ? 'Published' : 'Draft'; ?>
+                                    </span>
+                                </div>
+                                <div class="admin-row-meta">
+                                    <span>/<?php echo e((string) $post['slug']); ?></span>
+                                    <span aria-hidden="true">·</span>
+                                    <span><?php echo e($displayDate); ?></span>
+                                </div>
                             </div>
-                            <div class="actions">
-                                <a class="button" href="edit.php?id=<?php echo urlencode($post['id']); ?>">Edit</a>
-                                <a class="button danger" href="delete.php?id=<?php echo urlencode($post['id']); ?>" onclick="return confirm('Delete this post?');">Delete</a>
+
+                            <div class="admin-row-actions">
+                                <a class="btn btn-ghost" href="<?php echo e(post_url((string) $post['slug'])); ?>">
+                                    <?php echo $isPublished ? 'View' : 'Preview'; ?>
+                                </a>
+                                <a class="btn btn-ghost" href="<?php echo e(app_url('edit.php?id=' . (int) $post['id'])); ?>">Edit</a>
+                                <form
+                                    method="post"
+                                    action="<?php echo e(app_url('delete.php')); ?>"
+                                    class="inline-form"
+                                    data-confirm="Delete &quot;<?php echo e((string) $post['title']); ?>&quot;? This cannot be undone."
+                                >
+                                    <?php echo csrf_field(); ?>
+                                    <input type="hidden" name="id" value="<?php echo (int) $post['id']; ?>">
+                                    <button type="submit" class="btn btn-ghost btn-danger">Delete</button>
+                                </form>
                             </div>
                         </div>
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
-        </section>
-    </main>
+        </main>
+    </div>
 
-    <script src="assets/app.js"></script>
+    <script src="<?php echo e(app_url('assets/app.js')); ?>"></script>
 </body>
 </html>

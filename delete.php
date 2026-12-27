@@ -1,15 +1,32 @@
 <?php
-require __DIR__ . '/includes.php';
+
+declare(strict_types=1);
+
+require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/includes/db.php';
+require __DIR__ . '/includes/auth.php';
+require __DIR__ . '/includes/posts.php';
+
 require_auth();
 
-$posts = get_posts();
-$id = $_GET['id'] ?? '';
-[$index, $post] = find_post($posts, $id);
-
-if ($post !== null) {
-    array_splice($posts, $index, 1);
-    save_posts($posts);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    redirect_to(app_url('dashboard.php'));
 }
 
-header('Location: dashboard.php');
-exit;
+require_csrf();
+
+$id = (int) ($_POST['id'] ?? 0);
+if ($id > 0) {
+    try {
+        $pdo = get_db();
+        if (delete_post($pdo, $id)) {
+            flash_set('notice', 'Post deleted.');
+        } else {
+            flash_set('error', 'Post not found.');
+        }
+    } catch (Throwable $e) {
+        flash_set('error', $e->getMessage());
+    }
+}
+
+redirect_to(app_url('dashboard.php'));

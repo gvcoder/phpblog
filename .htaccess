@@ -1,0 +1,29 @@
+# Apache / cPanel security & clean URL rules for phpblog
+Options -Indexes
+
+# Block direct HTTP access to sensitive files and dotfiles
+<FilesMatch "(^\.|\.(env|sql|md|log|ini|bak)$|^LICENSE$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct HTTP access to internal directories
+    RewriteRule ^(includes|sql|data|\.git)(/|$) - [F,L,NC]
+
+    # Clean URLs (enable APP_PRETTY_URLS=true in .env to generate these links)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^post/([a-zA-Z0-9-]+)/?$ post.php?slug=$1 [L,QSA]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^tag/([a-zA-Z0-9-]+)/?$ index.php?tag=$1 [L,QSA]
+</IfModule>
